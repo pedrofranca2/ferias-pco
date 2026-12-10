@@ -132,101 +132,86 @@ details summary{cursor:pointer;font-weight:600}
 </div></header>
 <main class="band" style="padding-top:0"><div class="wrap" id="app"><div class="empty"><b>Carregando…</b>Conectando aos dados da equipe.</div></div></main>
 
-<script src="https://cdn.jsdelivr.net/npm/@azure/msal-browser@2.38.3/lib/msal-browser.min.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
 <script>
-/* ===================== CONFIGURAÇÃO (preencha com o TI) ===================== */
+/* ===================== CONFIGURAÇÃO ===================== */
 const CONFIG={
-  tenantId:'eef499dd-fbe1-44ab-b00a-d01b59161b61',            // Entra ID > Visão geral > ID do locatário
-  clientId:'9ad5096b-ce81-4ccf-8d8a-40ac64a4e094',            // ID do aplicativo registrado
-  site:'sinalmig.sharepoint.com:/sites/FeriasPCO', // host:/sites/caminho do site SharePoint
-  gestores:['pedro.franca@sinalmig.com.br']     // quem vê o Painel do gestor e aprova
+  firebase:{ /* cole aqui o firebaseConfig do console do Firebase */
+    apiKey:'AIzaSyAEYchyTwDd_7XUcPxVC_eo7yPwDIfWtFk',authDomain:'ferias-pco.firebaseapp.com',projectId:'ferias-pco',storageBucket:'ferias-pco.firebasestorage.app',messagingSenderId:'648318122682',appId:'1:648318122682:web:1bb254026a9bd7b8dea083'
+  },
+  dominio:'sinalmig.com.br',                 // login nome.sobrenome vira nome.sobrenome@dominio
+  senhaPadrao:'12345',                        // senha do primeiro acesso
+  gestores:['pedro.franca@sinalmig.com.br']   // mesmos e-mails das regras do Firestore
 };
-/* ============================================================================ */
+/* ======================================================== */
 {
-const LISTAS=['colaboradores','solicitacoes','decisoes','feriados','vinculos'];
-const PREF='FeriasPCO_';
-const SCOPES=['User.Read','Sites.ReadWrite.All'];
-const G='https://graph.microsoft.com/v1.0';
-let pca,account,siteId,me;const listIds={},cache={},itemIds={},subs={};
+const SUF='#pco';               // o Firebase exige 6+ caracteres; o sufixo permite a senha 12345
+const tela=h=>{const a=document.getElementById('app');if(a)a.innerHTML=h};
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 let readyResolve;const ready=new Promise(r=>readyResolve=r);
-const tela=html=>{const a=document.getElementById('app');if(a)a.innerHTML=html};
-async function token(){
-  try{return (await pca.acquireTokenSilent({scopes:SCOPES,account})).accessToken}
-  catch(e){await pca.acquireTokenRedirect({scopes:SCOPES,account});throw e}
-}
-async function api(method,url,body){
-  const r=await fetch(url.startsWith('http')?url:G+url,{method,headers:{Authorization:'Bearer '+await token(),'Content-Type':'application/json'},body:body?JSON.stringify(body):undefined});
-  if(r.status===204)return null;
-  const j=await r.json().catch(()=>null);
-  if(!r.ok){const err=new Error(j?.error?.message||('HTTP '+r.status));err.code=j?.error?.code||String(r.status);err.status=r.status;throw err}
-  return j;
-}
-async function garantirListas(gestor){
-  const site=await api('GET','/sites/'+CONFIG.site);siteId=site.id;
-  const ls=await api('GET',`/sites/${siteId}/lists?$select=id,displayName&$top=200`);
-  for(const n of LISTAS){
-    const f=ls.value.find(l=>l.displayName===PREF+n);
-    if(f){listIds[n]=f.id;continue}
-    if(!gestor)throw Object.assign(new Error('As listas ainda não foram criadas. O gestor precisa abrir o sistema primeiro.'),{code:'setup'});
-    const c=await api('POST',`/sites/${siteId}/lists`,{displayName:PREF+n,columns:[{name:'Dados',text:{allowMultipleLines:true}}],list:{template:'genericList'}});
-    listIds[n]=c.id;
-  }
-}
-async function carregar(n){
-  let url=`/sites/${siteId}/lists/${listIds[n]}/items?$expand=fields($select=Title,Dados)&$top=999`;const out={},ids={};
-  while(url){const j=await api('GET',url);for(const it of j.value){const id=it.fields.Title;if(!id)continue;try{out[id]=JSON.parse(it.fields.Dados||'{}');ids[id]=it.id}catch(e){}}url=j['@odata.nextLink'];}
-  cache[n]=out;itemIds[n]=ids;
-  (subs[n]||[]).forEach(f=>f(snap(n)));
-}
-const snap=n=>({docs:Object.entries(cache[n]||{}).map(([id,d])=>({id,exists:true,data:()=>d})),metadata:{fromCache:false,hasPendingWrites:false}});
-const rid=()=>Math.random().toString(36).slice(2,12)+Date.now().toString(36);
-function doc(path){
-  const [n,id]=path.split('/');
-  return {id,path,
-    async set(data){
-      if(n==='vinculos')data={...data,conta:me.displayName||'',email:me.mail||''};
-      const fields={Title:id,Dados:JSON.stringify(data)};
-      const it=itemIds[n]?.[id];
-      if(it)await api('PATCH',`/sites/${siteId}/lists/${listIds[n]}/items/${it}/fields`,{Dados:fields.Dados});
-      else await api('POST',`/sites/${siteId}/lists/${listIds[n]}/items`,{fields});
-      await carregar(n);
+let auth,fs,cur,cacheV={},colabCache={};
+const gestor=()=>CONFIG.gestores.map(x=>x.toLowerCase()).includes((cur?.email||'').toLowerCase());
+function wrapDoc(ref,col){
+  return {id:ref.id,path:ref.path,
+    async set(d){
+      if(col==='vinculos')d={...d,conta:cur.email.split('@')[0]};
+      await ref.set(d);
+      if(col==='colaboradores'&&d.email){const old=colabCache[ref.id]?.email;if(old&&old!==d.email)await fs.doc('membros/'+old).delete().catch(()=>{});await fs.doc('membros/'+d.email.toLowerCase()).set({colabId:ref.id})}
     },
-    async update(data){return this.set({...(cache[n]?.[id]||{}),...data})},
-    async delete(){const it=itemIds[n]?.[id];if(it)await api('DELETE',`/sites/${siteId}/lists/${listIds[n]}/items/${it}`);await carregar(n)},
-    async get(){const d=cache[n]?.[id];return {id,exists:!!d,data:()=>d}}
-  };
+    update:d=>ref.update(d),
+    async delete(){if(col==='colaboradores'){const em=colabCache[ref.id]?.email;if(em)await fs.doc('membros/'+em.toLowerCase()).delete().catch(()=>{})}await ref.delete()},
+    get:()=>ref.get()};
 }
 const db={
-  collection:n=>({path:n,doc:id=>doc(n+'/'+(id||rid())),async add(data){const d=doc(n+'/'+rid());await d.set(data);return d},
-    onSnapshot(next,error){(subs[n]=subs[n]||[]).push(next);carregar(n).catch(e=>error&&error({code:'unavailable',message:e.message}));return ()=>{subs[n]=subs[n].filter(f=>f!==next)}}}),
-  doc
+  collection:n=>({path:n,doc:id=>wrapDoc(id?fs.collection(n).doc(id):fs.collection(n).doc(),n),
+    async add(d){const w=wrapDoc(fs.collection(n).doc(),n);await w.set(d);return w},
+    onSnapshot(next,err){return fs.collection(n).onSnapshot(s=>{if(n==='vinculos')s.docs.forEach(d=>cacheV[d.id]=d.data());if(n==='colaboradores')s.docs.forEach(d=>colabCache[d.id]=d.data());next(s)},e=>err&&err({code:'unavailable',message:e.message}))}}),
+  doc:p=>{const [c,id]=p.split('/');return wrapDoc(fs.collection(c).doc(id),c)}
 };
-setInterval(()=>{if(siteId&&!document.hidden)Object.keys(subs).forEach(n=>subs[n].length&&carregar(n).catch(()=>{}))},30000);
-const email=()=>(me?.mail||me?.userPrincipalName||'').toLowerCase();
-const gestor=()=>CONFIG.gestores.map(x=>x.toLowerCase()).includes(email());
+const ini=n=>(n||'?').split(/[.\s]/).map(p=>p[0]||'').slice(0,2).join('').toUpperCase().replace(/[^A-Z]/g,'');
 const user={
-  me:async()=>({id:me.id,name:me.displayName||'',email:email(),avatarUrl:'data:image/svg+xml,'+encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><rect width="32" height="32" fill="#c8371e"/><text x="16" y="21" font-size="14" text-anchor="middle" fill="#fff" font-family="sans-serif">${(me.displayName||'?').split(' ').map(p=>p[0]).slice(0,2).join('').replace(/[<&]/g,'')}</text></svg>`),isOwner:gestor(),canEdit:gestor(),color:'#c8371e'}),
-  id:async()=>me.id,email:async()=>email(),canEdit:async()=>gestor(),isOwner:async()=>gestor(),can:async()=>true,
-  profiles:async ids=>Object.fromEntries([].concat(ids).map(i=>[i,{id:i,name:cache.vinculos?.[i]?.conta||'',isMe:i===me.id}]))
+  me:async()=>({id:cur.uid,name:cur.email.split('@')[0],email:cur.email.toLowerCase(),avatarUrl:'data:image/svg+xml,'+encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><rect width="32" height="32" fill="#c8371e"/><text x="16" y="21" font-size="13" text-anchor="middle" fill="#fff" font-family="sans-serif">${ini(cur.email.split('@')[0])}</text></svg>`),isOwner:gestor(),canEdit:gestor(),color:'#c8371e'}),
+  id:async()=>cur.uid,email:async()=>cur.email.toLowerCase(),canEdit:async()=>gestor(),isOwner:async()=>gestor(),can:async()=>true,
+  profiles:async ids=>Object.fromEntries([].concat(ids).map(i=>[i,{id:i,name:cacheV[i]?.conta||'',isMe:i===cur.uid}]))
 };
 window.claude={use:async n=>{await ready;return n==='db'?db:n==='user'?user:null}};
-async function iniciar(){
-  if(CONFIG.clientId.startsWith('COLE')){tela('<div class="panel login"><h2>Configuração pendente</h2><p>Preencha o bloco CONFIG no início do arquivo com os dados do app registrado no Azure (tenantId, clientId e site do SharePoint).</p></div>');return}
-  pca=new msal.PublicClientApplication({auth:{clientId:CONFIG.clientId,authority:'https://login.microsoftonline.com/'+CONFIG.tenantId,redirectUri:location.origin+location.pathname},cache:{cacheLocation:'localStorage'}});
-  const r=await pca.handleRedirectPromise().catch(()=>null);
-  account=r?.account||pca.getAllAccounts()[0];
-  if(!account){
-    const b=()=>{tela('<div class="panel login"><h2>Entre com sua conta Sinalmig</h2><p>Use seu e-mail @sinalmig.com.br e a senha do Microsoft 365.</p><button class="btn red" id="msLogin">Entrar com Microsoft</button></div>');document.getElementById('msLogin').onclick=()=>pca.loginRedirect({scopes:SCOPES})};
-    setTimeout(b,0);return;
-  }
-  try{
-    me=await api('GET','/me?$select=id,displayName,mail,userPrincipalName');
-    await garantirListas(gestor());
-    readyResolve();
-  }catch(e){setTimeout(()=>tela(`<div class="panel login"><h2>Não foi possível conectar</h2><p>${String(e.message).replace(/[<&]/g,'')}</p></div>`),0)}
+window.__msSair=()=>auth&&auth.signOut().then(()=>location.reload());
+const emailDe=l=>{l=l.trim().toLowerCase();return l.includes('@')?l:l+'@'+CONFIG.dominio};
+function telaLogin(msg){
+  tela(`<form class="panel login" id="fLogin"><h2>Entrar</h2><p>Use seu nome.sobrenome (o mesmo do e-mail da Sinalmig). No primeiro acesso a senha é <b>${esc(CONFIG.senhaPadrao)}</b>.</p><div class="fieldset"><div><label for="lUser">Usuário</label><input id="lUser" autocomplete="username" placeholder="nome.sobrenome" required></div><div><label for="lPass">Senha</label><input id="lPass" type="password" autocomplete="current-password" required></div><button class="btn red" type="submit">Entrar</button><button class="btn ghost" type="button" id="lEsq">Esqueci a senha</button>${msg?`<div class="msg ${msg.t}">${esc(msg.m)}</div>`:''}</div></form>`);
+  document.getElementById('fLogin').onsubmit=async e=>{e.preventDefault();const em=emailDe(lUser.value),pw=lPass.value;
+    const padrao=pw===CONFIG.senhaPadrao;if(padrao)sessionStorage.setItem('fpco.trocar','1');
+    const falha=m=>{sessionStorage.removeItem('fpco.trocar');telaLogin({t:'err',m})};
+    try{await auth.signInWithEmailAndPassword(em,pw+SUF)}
+    catch(err){
+      try{if(pw.length<6)throw err;await auth.signInWithEmailAndPassword(em,pw)}
+      catch(err2){
+        if(!padrao)return falha('Usuário ou senha incorretos.');
+        try{await auth.createUserWithEmailAndPassword(em,pw+SUF)}catch(e2){return falha(/email-already-in-use/.test(e2.code)?'Senha incorreta. Esse usuário já criou a própria senha.':'Não foi possível entrar: '+(e2.code||e2.message))}
+      }
+    }
+  };
+  document.getElementById('lEsq').onclick=async()=>{const u=lUser.value;if(!u)return telaLogin({t:'err',m:'Digite seu usuário e clique de novo em Esqueci a senha.'});try{await auth.sendPasswordResetEmail(emailDe(u))}catch(e){}telaLogin({t:'ok',m:'Se o usuário existir, um link para criar nova senha foi enviado para '+emailDe(u)+'.'})};
 }
-window.__msSair=()=>pca&&pca.logoutRedirect({account});
-document.addEventListener('DOMContentLoaded',iniciar);
+function telaTroca(msg){
+  tela(`<form class="panel login" id="fTroca"><h2>Crie sua senha</h2><p>Você entrou com a senha padrão. Escolha uma senha só sua, com pelo menos 6 caracteres.</p><div class="fieldset"><div><label for="nPass">Nova senha</label><input id="nPass" type="password" autocomplete="new-password" required minlength="6"></div><div><label for="nPass2">Repita a nova senha</label><input id="nPass2" type="password" autocomplete="new-password" required></div><button class="btn red" type="submit">Salvar e continuar</button>${msg?`<div class="msg err">${esc(msg)}</div>`:''}</div></form>`);
+  document.getElementById('fTroca').onsubmit=async e=>{e.preventDefault();const a=nPass.value,b=nPass2.value;
+    if(a!==b)return telaTroca('As senhas não conferem.');if(a===CONFIG.senhaPadrao||a.length<6)return telaTroca('Escolha uma senha diferente de '+CONFIG.senhaPadrao+', com pelo menos 6 caracteres.');
+    try{await cur.updatePassword(a);sessionStorage.removeItem('fpco.trocar');entrar()}catch(err){telaTroca('Não foi possível trocar: '+(err.code||err.message))}};
+}
+async function entrar(){
+  if(!gestor()){const m=await fs.doc('membros/'+cur.email.toLowerCase()).get().catch(()=>null);
+    if(!m||!m.exists){tela(`<div class="panel login"><h2>Usuário não cadastrado</h2><p>${esc(cur.email.split('@')[0])} não está na lista da equipe. Confira a grafia ou fale com o gestor.</p><button class="btn ghost" onclick="__msSair()">Voltar</button></div>`);return}}
+  readyResolve();
+}
+document.addEventListener('DOMContentLoaded',()=>{
+  if(CONFIG.firebase.apiKey.startsWith('COLE')){tela('<div class="panel login"><h2>Configuração pendente</h2><p>Cole o firebaseConfig no bloco CONFIG no início do arquivo.</p></div>');return}
+  firebase.initializeApp(CONFIG.firebase);auth=firebase.auth();fs=firebase.firestore();
+  let started=false;
+  auth.onAuthStateChanged(u=>{cur=u;if(!u)return telaLogin();if(sessionStorage.getItem('fpco.trocar'))return telaTroca();if(!started){started=true;entrar()}});
+});
 }
 </script>
 
@@ -449,7 +434,7 @@ function render(){
   renderTabs();
   const ready=S.loaded.c&&S.loaded.s&&S.loaded.d&&S.loaded.f&&S.loaded.v;
   let h='';
-  if(!S.db)h=`<div class="banner">Não foi possível conectar à lista do SharePoint.</div>`;
+  if(!S.db)h=`<div class="banner">Não foi possível conectar ao banco de dados.</div>`;
   else if(S.offline)h=`<div class="banner">Não foi possível falar com o servidor ainda. Os dados podem estar desatualizados.</div>`;
   if(S.db&&!ready&&!S.offline){app.innerHTML=h+`<div class="empty"><b>Carregando…</b>Buscando a equipe e as solicitações.</div>`;return}
   const f=document.activeElement?.id,pos=document.activeElement?.selectionStart;
