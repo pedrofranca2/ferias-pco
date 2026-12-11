@@ -146,7 +146,7 @@ const CONFIG={
   },
   dominio:'sinalmig.com.br',                 // login nome.sobrenome vira nome.sobrenome@dominio
   senhaPadrao:'12345',                        // senha do primeiro acesso
-  gestores:['pedro.franca@sinalmig.com.br']   // mesmos e-mails das regras do Firestore
+  gestores:['pedro.franca@sinalmig.com.br','michelly.borges@sinalmig.com.br','norma.diniz@sinalmig.com.br']   // mesmos e-mails das regras do Firestore
 };
 /* ======================================================== */
 {
@@ -295,6 +295,7 @@ const ferM=()=>feriadoMap(S.fer);
 const statusOf=s=>(S.decs[s.id]?.status)||'pendente';
 const colab=id=>S.colabs.find(c=>c.id===id);
 const meu=()=>S.uid?colab(S.vinc[S.uid]):null;
+const alvo=()=>S.isGestor&&S.para&&colab(S.para)?colab(S.para):meu();
 const contaDe=cid=>Object.keys(S.vinc).find(u=>S.vinc[u]===cid);
 const isPJ=c=>c?.tipo==='PJ';
 const ctxOf=c=>({direito:isPJ(c)?30:(+c.direito||30),limite:isPJ(c)?'':c.limite,iniConc:c.inicioConc||'',tipo:c.tipo||'CLT',hoje:today(),fer:ferM()});
@@ -324,15 +325,21 @@ function ruler(c,per,ok){
 
 /* ---------- colaborador ---------- */
 function viewColab(){
+  let sel='';
+  if(S.isGestor&&S.colabs.length){const ops=[...S.colabs].sort((a,b)=>a.nome.localeCompare(b.nome)).map(x=>`<option value="${esc(x.id)}" ${x.id===S.para?'selected':''}>${esc(x.nome)}${x.funcao?' · '+esc(x.funcao):''}</option>`).join('');
+    sel=`<div class="panel" style="margin-bottom:16px"><div class="row" style="align-items:center"><div style="flex:2 1 260px"><label for="selPara">Marcar férias para</label><select id="selPara"><option value="">Eu mesmo</option>${ops}</select></div><p class="note" style="margin:0;flex:3 1 280px">Como gestor, você pode marcar férias para qualquer pessoa da equipe. O que você marcar para outra pessoa já entra aprovado.</p></div></div>`}
+  return sel+viewColabInner();
+}
+function viewColabInner(){
   if(!S.colabs.length)return `<div class="panel empty"><b>Nenhuma pessoa cadastrada ainda</b>${S.isGestor?'Cadastre a equipe no Painel do gestor, aba Pessoas.':'O gestor ainda não cadastrou a equipe.'}</div>`;
   if(!S.uid)return `<div class="panel login"><h2>Entre com sua conta</h2><p>Abra esta página no claude.ai com a conta que o gestor convidou. O acesso de cada pessoa vem desse login.</p></div>`;
-  const c=meu();
+  const c=alvo();
   if(!c){
     const livres=[...S.colabs].filter(x=>!contaDe(x.id)).sort((a,b)=>a.nome.localeCompare(b.nome));
     return `<div class="panel login"><h2>Primeiro acesso</h2><p>Escolha seu nome na lista da equipe. Sua conta fica vinculada a ele e, nas próximas vezes, você entra direto na sua tela.</p>${livres.length?`<div class="fieldset"><div><label for="selVinc">Seu nome</label><select id="selVinc"><option value="">Selecione…</option>${livres.map(x=>`<option value="${esc(x.id)}">${esc(x.nome)}${x.funcao?' · '+esc(x.funcao):''}</option>`).join('')}</select></div><button class="btn red" id="vincular" ${S.canWrite?'':'disabled'}>Confirmar, sou eu</button></div>`:'<p class="note">Todos os nomes já estão vinculados. Se o seu foi escolhido por engano, peça ao gestor para desfazer o vínculo.</p>'}${!S.canWrite?'<div class="msg err">Seu acesso é só de leitura. Peça ao gestor acesso de Contributor.</div>':''}${S.msg?`<div class="msg ${S.msg.t}">${esc(S.msg.m)}</div>`:''}${S.isGestor?'<p class="note" style="margin-top:14px">Como gestor, você só precisa se vincular se também for pedir suas férias por aqui.</p>':''}</div>`;
   }
   const dl=diff(today(),c.limite||today());
-  let h=`<div class="panel" style="margin-bottom:20px"><div class="row"><div style="flex:2 1 240px"><label>Olá</label><div style="font-size:22px;font-weight:800">${esc(c.nome)}</div></div>${isPJ(c)?`<div><label>Contrato</label><div style="font-size:22px;font-weight:800">PJ</div></div><div><label>Dias por ano</label><div style="font-size:22px;font-weight:800">30</div></div>`:`<div><label>Prazo limite</label><div style="font-size:22px;font-weight:800">${fmt(c.limite)}</div></div><div><label>Dias de direito</label><div style="font-size:22px;font-weight:800">${+c.direito||30}</div></div><div><label>Restam</label><div style="font-size:22px;font-weight:800;color:${dl<60?'var(--brick)':'inherit'}">${dl} dias</div></div>`}</div>`;
+  let h=`<div class="panel" style="margin-bottom:20px"><div class="row"><div style="flex:2 1 240px"><label>${S.isGestor&&S.para&&c!==meu()?'Férias de':'Olá'}</label><div style="font-size:22px;font-weight:800">${esc(c.nome)}</div></div>${isPJ(c)?`<div><label>Contrato</label><div style="font-size:22px;font-weight:800">PJ</div></div><div><label>Dias por ano</label><div style="font-size:22px;font-weight:800">30</div></div>`:`<div><label>Prazo limite</label><div style="font-size:22px;font-weight:800">${fmt(c.limite)}</div></div><div><label>Dias de direito</label><div style="font-size:22px;font-weight:800">${+c.direito||30}</div></div><div><label>Restam</label><div style="font-size:22px;font-weight:800;color:${dl<60?'var(--brick)':'inherit'}">${dl} dias</div></div>`}</div>`;
   const mine=S.sols.filter(s=>s.colabId===c.id).sort((a,b)=>(b.criadoEm||'').localeCompare(a.criadoEm||''));
   const ativa=mine.find(s=>(s.limite||'')===(c.limite||'')&&statusOf(s)!=='recusada');
   const v=validar(S.draft,ctxOf(c));
@@ -342,7 +349,7 @@ function viewColab(){
   v.regras.push({id:'equipe',st:!v.periodos.some(p=>p.fim)?'idle':bate.length?'warn':'ok',t:`Sem choque com colegas de ${funcaoDe(c)}`,d:bate.length?`Coincide com férias de ${bate.join(', ')}. Pode enviar, mas o gestor vai avaliar a cobertura.`:'Não é regra da CLT, só ajuda a evitar choques.'});
   h+=ruler(c,ativa?ativa.periodos.map(p=>({...p,fim:add(p.inicio,p.dias-1)})):v.periodos,ativa?true:v.ok)+`</div>`;
   if(ativa&&S.editSol!==ativa.id){
-    h+=`<div class="panel"><h2>Sua solicitação está ${statusOf(ativa)==='aprovada'?'aprovada':'aguardando aprovação'}</h2>${reqBody(ativa)}${statusOf(ativa)==='pendente'&&S.canWrite?`<div class="row" style="justify-content:start"><button class="btn" data-editsol="${esc(ativa.id)}" style="flex:0 0 auto">Editar solicitação</button><button class="btn ghost" data-cancel="${esc(ativa.id)}" style="flex:0 0 auto">Cancelar solicitação</button></div>`:''}<p class="note" style="margin-top:14px">${statusOf(ativa)==='pendente'?'Você pode editar ou cancelar enquanto o gestor não decidir.':'Depois de aprovada, só o gestor pode reabrir para você editar.'}</p></div>`;
+    h+=`<div class="panel"><h2>${S.isGestor&&S.para&&c!==meu()?'A solicitação de '+esc(c.nome.split(' ')[0])+' está':'Sua solicitação está'} ${statusOf(ativa)==='aprovada'?'aprovada':'aguardando aprovação'}</h2>${reqBody(ativa)}${statusOf(ativa)==='pendente'&&S.canWrite?`<div class="row" style="justify-content:start"><button class="btn" data-editsol="${esc(ativa.id)}" style="flex:0 0 auto">Editar solicitação</button><button class="btn ghost" data-cancel="${esc(ativa.id)}" style="flex:0 0 auto">Cancelar solicitação</button></div>`:''}<p class="note" style="margin-top:14px">${statusOf(ativa)==='pendente'?'Você pode editar ou cancelar enquanto o gestor não decidir.':(S.isGestor?'Para mudar, use Reabrir na aba Solicitações do painel.':'Depois de aprovada, só o gestor pode reabrir para você editar.')}</p></div>`;
   }else{
     const maxA=Math.floor((+c.direito||30)/3);
     const per=S.draft.periodos.map((p,i)=>{const vp=v.periodos[i];return `<div class="per"><div class="n">${i+1}</div><div><label for="pi${i}">Início</label><input type="date" id="pi${i}" data-pi="${i}" value="${esc(p.inicio)}" min="${add(today(),1)}" ${c.limite?`max="${c.limite}"`:''}></div><div><label for="pd${i}">Dias</label><input type="number" inputmode="numeric" id="pd${i}" data-pd="${i}" min="5" max="30" value="${esc(p.dias)}"></div><div class="fim">${vp.fim?`Volta em <b>${fmt(add(vp.fim,1))}</b><br>fim ${fmt(vp.fim)} · ${WD[dow(vp.inicio)]}`:'Escolha a data de início'}</div>${S.draft.periodos.length>1?`<button class="x" data-rm="${i}" aria-label="Remover período ${i+1}">×</button>`:'<span></span>'}</div>`}).join('');
@@ -458,11 +465,11 @@ document.addEventListener('click',async e=>{
   if(t.dataset.unlink){try{await S.db.doc('vinculos/'+t.dataset.unlink).delete()}catch(err){flash('Não foi possível desfazer.','err')}return}
   if(t.dataset.editsol){const s=S.sols.find(x=>x.id===t.dataset.editsol);if(!s)return;S.editSol=s.id;S.draft={abono:+s.abono||0,obs:s.obs||'',periodos:(s.periodos||[]).map(p=>({inicio:p.inicio,dias:p.dias}))};if(!S.draft.periodos.length)S.draft.periodos=[{inicio:'',dias:30}];return render()}
   if(t.id==='cancelEditSol'){S.editSol=null;S.draft={abono:0,periodos:[{inicio:'',dias:30}]};saveDraft();return render()}
-  if(t.id==='enviar'){const c=meu();if(!c)return;const v=validar(S.draft,ctxOf(c));if(!v.ok)return;t.disabled=true;
+  if(t.id==='enviar'){const c=alvo();if(!c)return;const v=validar(S.draft,ctxOf(c));if(!v.ok)return;t.disabled=true;
     const orig=S.editSol?S.sols.find(x=>x.id===S.editSol):null;
     if(orig&&statusOf(orig)!=='pendente'){S.editSol=null;return flash('O gestor já decidiu essa solicitação; ela não pode mais ser editada.','err')}
     const ref=orig?S.db.doc('solicitacoes/'+orig.id):null;
-    try{const dados={colabId:c.id,limite:c.limite||'',abono:isPJ(c)?0:(+S.draft.abono||0),periodos:v.periodos.map(p=>({inicio:p.inicio,dias:p.dias})).sort((a,b)=>a.inicio.localeCompare(b.inicio)),obs:(S.draft.obs||'').slice(0,300),criadoPor:orig?.criadoPor||S.uid||'',criadoEm:orig?.criadoEm||new Date().toISOString(),...(orig?{editadoEm:new Date().toISOString()}:{})};if(ref)await ref.set(dados);else await S.db.collection('solicitacoes').add(dados);const eraEd=!!orig;S.editSol=null;S.draft={abono:0,periodos:[{inicio:'',dias:30}]};saveDraft();flash(eraEd?'Alterações salvas.':'Solicitação enviada ao gestor.')}catch(err){flash('Não foi possível enviar: '+(err.code||err.message),'err')}return}
+    try{const dados={colabId:c.id,limite:c.limite||'',abono:isPJ(c)?0:(+S.draft.abono||0),periodos:v.periodos.map(p=>({inicio:p.inicio,dias:p.dias})).sort((a,b)=>a.inicio.localeCompare(b.inicio)),obs:(S.draft.obs||'').slice(0,300),criadoPor:orig?.criadoPor||S.uid||'',criadoEm:orig?.criadoEm||new Date().toISOString(),...(orig?{editadoEm:new Date().toISOString()}:{})};if(ref)await ref.set(dados);else{const nr=await S.db.collection('solicitacoes').add(dados);if(S.isGestor&&c!==meu())await S.db.doc('decisoes/'+nr.id).set({status:'aprovada',motivo:'Marcada pelo gestor',em:new Date().toISOString(),por:S.uid||''})}const eraEd=!!orig;S.editSol=null;S.draft={abono:0,periodos:[{inicio:'',dias:30}]};saveDraft();flash(eraEd?'Alterações salvas.':'Solicitação enviada ao gestor.')}catch(err){flash('Não foi possível enviar: '+(err.code||err.message),'err')}return}
   if(t.dataset.cancel){try{await S.db.doc('solicitacoes/'+t.dataset.cancel).delete()}catch(err){flash('Não foi possível cancelar.','err')}return}
   if(t.dataset.dec){const id=t.dataset.id;const mot=(document.getElementById('mot_'+id)?.value||'').slice(0,300);t.disabled=true;try{await S.db.doc('decisoes/'+id).set({status:t.dataset.dec,motivo:mot,em:new Date().toISOString(),por:S.uid||''})}catch(err){t.disabled=false;flash('Não foi possível registrar.','err')}return}
   if(t.dataset.reopen){try{await S.db.doc('decisoes/'+t.dataset.reopen).delete()}catch(err){flash('Não foi possível reabrir.','err')}return}
@@ -479,8 +486,9 @@ document.addEventListener('input',e=>{
 });
 document.addEventListener('change',async e=>{
   const t=e.target;
+  if(t.id==='selPara'){S.para=t.value;S.editSol=null;S.draft={abono:0,periodos:[{inicio:'',dias:30}]};saveDraft();return render()}
   if(t.id==='impEquipe'&&t.files[0]){try{const j=JSON.parse(await t.files[0].text());let n=0;for(const col of ['colaboradores','solicitacoes','decisoes','feriados']){for(const [id,d] of Object.entries(j[col]||{})){if(!/^[A-Za-z0-9_-]{1,60}$/.test(id))continue;await S.db.doc(col+'/'+id).set(d);n++}}flash(n+' registros importados.')}catch(err){flash('Arquivo inválido: '+err.message,'err')}return}
-  if(t.id==='abono'){S.draft.abono=+t.value;const p=S.draft.periodos;const c=meu();if(p.length===1&&c)p[0].dias=(+c.direito||30)-S.draft.abono;saveDraft();render()}
+  if(t.id==='abono'){S.draft.abono=+t.value;const p=S.draft.periodos;const c=alvo();if(p.length===1&&c)p[0].dias=(+c.direito||30)-S.draft.abono;saveDraft();render()}
 });
 document.addEventListener('submit',async e=>{
   e.preventDefault();const f=e.target;
