@@ -67,7 +67,10 @@ input:focus,select:focus,textarea:focus,button:focus-visible{outline:2px solid v
 .ruler .lim span{position:absolute;top:56px;right:4px;font-size:13px;font-weight:700;color:var(--brick);white-space:nowrap}
 .ruler .today{position:absolute;top:22px;height:52px;border-left:2px dashed var(--muted)}
 /* mapa equipe */
-.gantt{display:grid;grid-template-columns:minmax(96px,150px) minmax(110px,190px) minmax(0,1fr);border:1px solid var(--line);border-radius:10px;background:var(--panel);overflow:hidden}
+.gantt{display:grid;grid-template-columns:minmax(96px,150px) minmax(110px,190px) minmax(0,1fr);border:1px solid var(--line);border-radius:10px;background:var(--panel);overflow:clip}
+.gwrap{overflow:auto;max-height:calc(100vh - 32px);max-height:calc(100dvh - 32px);border-radius:10px}
+.gantt>.hd.hd{position:sticky;top:0;z-index:4;box-shadow:0 1px 0 var(--line)}
+.gantt>.gf.hd,.gantt>.nm.hd{z-index:5}
 .gantt>div{border-bottom:1px solid var(--line);min-height:44px}
 .gantt .nm{padding:10px 12px;font-weight:600;font-size:14px;border-right:1px solid var(--line);display:flex;flex-direction:column;justify-content:center}
 .gantt .nm small{color:var(--muted);font-weight:400;font-size:13px}
@@ -286,7 +289,7 @@ window.__ferias={validar,inicioVedado,feriadoMap,nacionais,easter};
 /* ---------- estado ---------- */
 const S={colabs:[],sols:[],decs:{},fer:[],loaded:{},isGestor:false,canWrite:true,uid:null,db:null,
   view:store.get('fpco.view','colab'),gtab:store.get('fpco.gtab','visao'),vinc:{},prof:{},me:null,user:null,
-  draft:store.get('fpco.draft',{abono:0,periodos:[{inicio:'',dias:30}]}),edit:null,msg:null,offline:false};
+  draft:store.get('fpco.draft',{abono:0,periodos:[{inicio:'',dias:30}]}),edit:null,editSol:null,msg:null,offline:false};
 const app=document.getElementById('app');
 const ferM=()=>feriadoMap(S.fer);
 const statusOf=s=>(S.decs[s.id]?.status)||'pendente';
@@ -338,14 +341,14 @@ function viewColab(){
   const bate=[...new Set(v.periodos.filter(p=>p.fim).flatMap(p=>outros.filter(o=>o.ini<=p.fim&&o.fim>=p.inicio).map(o=>o.nome)))];
   v.regras.push({id:'equipe',st:!v.periodos.some(p=>p.fim)?'idle':bate.length?'warn':'ok',t:`Sem choque com colegas de ${funcaoDe(c)}`,d:bate.length?`Coincide com férias de ${bate.join(', ')}. Pode enviar, mas o gestor vai avaliar a cobertura.`:'Não é regra da CLT, só ajuda a evitar choques.'});
   h+=ruler(c,ativa?ativa.periodos.map(p=>({...p,fim:add(p.inicio,p.dias-1)})):v.periodos,ativa?true:v.ok)+`</div>`;
-  if(ativa){
-    h+=`<div class="panel"><h2>Sua solicitação está ${statusOf(ativa)==='aprovada'?'aprovada':'aguardando aprovação'}</h2>${reqBody(ativa)}${statusOf(ativa)==='pendente'&&S.canWrite?`<button class="btn ghost" data-cancel="${esc(ativa.id)}">Cancelar solicitação</button>`:''}<p class="note" style="margin-top:14px">Para mudar as datas, cancele e envie outra. Depois de aprovada, só o gestor pode reabrir.</p></div>`;
+  if(ativa&&S.editSol!==ativa.id){
+    h+=`<div class="panel"><h2>Sua solicitação está ${statusOf(ativa)==='aprovada'?'aprovada':'aguardando aprovação'}</h2>${reqBody(ativa)}${statusOf(ativa)==='pendente'&&S.canWrite?`<div class="row" style="justify-content:start"><button class="btn" data-editsol="${esc(ativa.id)}" style="flex:0 0 auto">Editar solicitação</button><button class="btn ghost" data-cancel="${esc(ativa.id)}" style="flex:0 0 auto">Cancelar solicitação</button></div>`:''}<p class="note" style="margin-top:14px">${statusOf(ativa)==='pendente'?'Você pode editar ou cancelar enquanto o gestor não decidir.':'Depois de aprovada, só o gestor pode reabrir para você editar.'}</p></div>`;
   }else{
     const maxA=Math.floor((+c.direito||30)/3);
     const per=S.draft.periodos.map((p,i)=>{const vp=v.periodos[i];return `<div class="per"><div class="n">${i+1}</div><div><label for="pi${i}">Início</label><input type="date" id="pi${i}" data-pi="${i}" value="${esc(p.inicio)}" min="${add(today(),1)}" ${c.limite?`max="${c.limite}"`:''}></div><div><label for="pd${i}">Dias</label><input type="number" inputmode="numeric" id="pd${i}" data-pd="${i}" min="5" max="30" value="${esc(p.dias)}"></div><div class="fim">${vp.fim?`Volta em <b>${fmt(add(vp.fim,1))}</b><br>fim ${fmt(vp.fim)} · ${WD[dow(vp.inicio)]}`:'Escolha a data de início'}</div>${S.draft.periodos.length>1?`<button class="x" data-rm="${i}" aria-label="Remover período ${i+1}">×</button>`:'<span></span>'}</div>`}).join('');
-    h+=`<div class="grid2"><div class="panel"><h2>Monte suas férias</h2><div class="fieldset"><div class="row"><div ${isPJ(c)?'hidden':''}><label for="abono">Abono pecuniário (vender dias)</label><select id="abono">${Array.from({length:maxA+1},(_,k)=>`<option value="${k}" ${+S.draft.abono===k?'selected':''}>${k?k+' dias':'Não vender'}</option>`).join('')}</select></div><div class="row" style="flex:1 1 220px;justify-content:end"><button class="btn ghost" id="split" ${S.draft.periodos.length>=3?'disabled':''}>+ Dividir em mais um período</button></div></div>
+    h+=`<div class="grid2"><div class="panel"><h2>${S.editSol?'Editando sua solicitação':'Monte suas férias'}</h2><div class="fieldset"><div class="row"><div ${isPJ(c)?'hidden':''}><label for="abono">Abono pecuniário (vender dias)</label><select id="abono">${Array.from({length:maxA+1},(_,k)=>`<option value="${k}" ${+S.draft.abono===k?'selected':''}>${k?k+' dias':'Não vender'}</option>`).join('')}</select></div><div class="row" style="flex:1 1 220px;justify-content:end"><button class="btn ghost" id="split" ${S.draft.periodos.length>=3?'disabled':''}>+ Dividir em mais um período</button></div></div>
     <div>${per}</div>
-    <div class="row" style="border-top:1px solid var(--line);padding-top:14px"><div style="flex:3 1 220px"><label for="obs">Observação para o gestor (opcional)</label><input id="obs" maxlength="300" value="${esc(S.draft.obs||'')}"></div><div style="flex:0 0 auto"><button class="btn red" id="enviar" ${v.ok&&S.canWrite?'':'disabled'}>Enviar solicitação</button></div></div>
+    <div class="row" style="border-top:1px solid var(--line);padding-top:14px"><div style="flex:3 1 220px"><label for="obs">Observação para o gestor (opcional)</label><input id="obs" maxlength="300" value="${esc(S.draft.obs||'')}"></div><div style="flex:0 0 auto"><button class="btn red" id="enviar" ${v.ok&&S.canWrite?'':'disabled'}>${S.editSol?'Salvar alterações':'Enviar solicitação'}</button></div>${S.editSol?'<div style="flex:0 0 auto"><button class="btn ghost" id="cancelEditSol">Descartar edição</button></div>':''}</div>
     ${S.msg?`<div class="msg ${S.msg.t}">${esc(S.msg.m)}</div>`:''}${!S.canWrite?'<div class="msg err">Seu acesso é só de leitura. Peça ao gestor acesso de colaborador.</div>':''}</div></div>
     <div class="panel stickyCol"><div class="tot"><b>${v.soma+(+S.draft.abono||0)}</b><span>de ${+c.direito||30} dias</span></div>${rulesList(v.regras)}</div></div>`;
   }
@@ -407,7 +410,7 @@ function gVisao(){
       const nomes=[...new Set(g.choques.filter(k=>k.a===c.id||k.b===c.id).map(k=>colab(k.a===c.id?k.b:k.a)?.nome).filter(Boolean))];
       return `<div class="nm${ft}">${esc(c.nome)}<small>${isPJ(c)?'PJ':'prazo '+fmt(c.limite)}${nomes.length?` · <span style="color:var(--brick);font-weight:600">choca com ${esc(nomes.join(', '))}</span>`:''}</small></div><div class="tr${ft}">${grid}${bars}${ch}${isDate(c.limite)&&c.limite<=b?`<div class="gl" style="left:${x(c.limite)}%" title="Prazo limite ${fmt(c.limite)}"></div>`:''}<div class="gt" style="left:${x(hoje)}%"></div></div>`}).join('');
     return r}).join('');
-  h+=`<div class="panel"><div class="row" style="justify-content:space-between;align-items:baseline;margin-bottom:8px"><h2 style="margin:0;flex:1 1 auto">Mapa de férias por função</h2><div class="legend" style="margin:0;flex:0 1 auto"><span><i style="background:var(--ink)"></i>aprovada</span><span><i style="background:repeating-linear-gradient(135deg,var(--warn) 0 4px,transparent 4px 8px)"></i>pendente</span><span><i style="background:var(--brick)"></i>choque na mesma função</span><span><i style="background:var(--brick);width:3px"></i>prazo limite</span><span><i style="border-left:2px dashed var(--muted);width:2px;border-radius:0"></i>hoje</span></div></div><div class="scroll"><div class="gantt" style="min-width:720px"><div class="gf hd" style="font-size:13px;color:var(--muted);background:var(--soft)">Função</div><div class="nm hd" style="font-size:13px;color:var(--muted)">Pessoa</div><div class="tr hd">${mo}</div>${rows}</div></div></div>`;
+  h+=`<div class="panel"><div class="row" style="justify-content:space-between;align-items:baseline;margin-bottom:8px"><h2 style="margin:0;flex:1 1 auto">Mapa de férias por função</h2><div class="legend" style="margin:0;flex:0 1 auto"><span><i style="background:var(--ink)"></i>aprovada</span><span><i style="background:repeating-linear-gradient(135deg,var(--warn) 0 4px,transparent 4px 8px)"></i>pendente</span><span><i style="background:var(--brick)"></i>choque na mesma função</span><span><i style="background:var(--brick);width:3px"></i>prazo limite</span><span><i style="border-left:2px dashed var(--muted);width:2px;border-radius:0"></i>hoje</span></div></div><div class="gwrap"><div class="gantt" style="min-width:720px"><div class="gf hd" style="font-size:13px;color:var(--muted);background:var(--soft)">Função</div><div class="nm hd" style="font-size:13px;color:var(--muted)">Pessoa</div><div class="tr hd">${mo}</div>${rows}</div></div></div>`;
   return h;
 }
 function gSol(){
@@ -453,8 +456,13 @@ document.addEventListener('click',async e=>{
   if(t.dataset.rm){S.draft.periodos.splice(+t.dataset.rm,1);saveDraft();return render()}
   if(t.id==='vincular'){const id=document.getElementById('selVinc')?.value;if(!id||!S.uid)return;if(contaDe(id))return flash('Esse nome já foi vinculado a outra conta.','err');t.disabled=true;try{await S.db.doc('vinculos/'+S.uid).set({colabId:id,em:new Date().toISOString()})}catch(err){t.disabled=false;flash('Não foi possível vincular: '+(err.code||err.message),'err')}return}
   if(t.dataset.unlink){try{await S.db.doc('vinculos/'+t.dataset.unlink).delete()}catch(err){flash('Não foi possível desfazer.','err')}return}
+  if(t.dataset.editsol){const s=S.sols.find(x=>x.id===t.dataset.editsol);if(!s)return;S.editSol=s.id;S.draft={abono:+s.abono||0,obs:s.obs||'',periodos:(s.periodos||[]).map(p=>({inicio:p.inicio,dias:p.dias}))};if(!S.draft.periodos.length)S.draft.periodos=[{inicio:'',dias:30}];return render()}
+  if(t.id==='cancelEditSol'){S.editSol=null;S.draft={abono:0,periodos:[{inicio:'',dias:30}]};saveDraft();return render()}
   if(t.id==='enviar'){const c=meu();if(!c)return;const v=validar(S.draft,ctxOf(c));if(!v.ok)return;t.disabled=true;
-    try{await S.db.collection('solicitacoes').add({colabId:c.id,limite:c.limite||'',abono:isPJ(c)?0:(+S.draft.abono||0),periodos:v.periodos.map(p=>({inicio:p.inicio,dias:p.dias})).sort((a,b)=>a.inicio.localeCompare(b.inicio)),obs:(S.draft.obs||'').slice(0,300),criadoPor:S.uid||'',criadoEm:new Date().toISOString()});S.draft={abono:0,periodos:[{inicio:'',dias:30}]};saveDraft();flash('Solicitação enviada ao gestor.')}catch(err){flash('Não foi possível enviar: '+(err.code||err.message),'err')}return}
+    const orig=S.editSol?S.sols.find(x=>x.id===S.editSol):null;
+    if(orig&&statusOf(orig)!=='pendente'){S.editSol=null;return flash('O gestor já decidiu essa solicitação; ela não pode mais ser editada.','err')}
+    const ref=orig?S.db.doc('solicitacoes/'+orig.id):null;
+    try{const dados={colabId:c.id,limite:c.limite||'',abono:isPJ(c)?0:(+S.draft.abono||0),periodos:v.periodos.map(p=>({inicio:p.inicio,dias:p.dias})).sort((a,b)=>a.inicio.localeCompare(b.inicio)),obs:(S.draft.obs||'').slice(0,300),criadoPor:orig?.criadoPor||S.uid||'',criadoEm:orig?.criadoEm||new Date().toISOString(),...(orig?{editadoEm:new Date().toISOString()}:{})};if(ref)await ref.set(dados);else await S.db.collection('solicitacoes').add(dados);const eraEd=!!orig;S.editSol=null;S.draft={abono:0,periodos:[{inicio:'',dias:30}]};saveDraft();flash(eraEd?'Alterações salvas.':'Solicitação enviada ao gestor.')}catch(err){flash('Não foi possível enviar: '+(err.code||err.message),'err')}return}
   if(t.dataset.cancel){try{await S.db.doc('solicitacoes/'+t.dataset.cancel).delete()}catch(err){flash('Não foi possível cancelar.','err')}return}
   if(t.dataset.dec){const id=t.dataset.id;const mot=(document.getElementById('mot_'+id)?.value||'').slice(0,300);t.disabled=true;try{await S.db.doc('decisoes/'+id).set({status:t.dataset.dec,motivo:mot,em:new Date().toISOString(),por:S.uid||''})}catch(err){t.disabled=false;flash('Não foi possível registrar.','err')}return}
   if(t.dataset.reopen){try{await S.db.doc('decisoes/'+t.dataset.reopen).delete()}catch(err){flash('Não foi possível reabrir.','err')}return}
