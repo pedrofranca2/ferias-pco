@@ -269,7 +269,7 @@ function validar(p,ctx){
   r('total',soma+abono===direito?'ok':'err',`Total de ${direito} dias${col?` (${ctx.base} menos ${col} de coletivas)`:''}`,`${soma} dias de gozo${abono?` + ${abono} de abono`:''} = ${soma+abono} dias${soma+abono<direito?` (faltam ${direito-soma-abono})`:soma+abono>direito?` (sobram ${soma+abono-direito})`:''}`);
   r('abono',abono<=maxAbono&&abono>=0?'ok':'err',`Abono pecuniário de até 1/3 (${maxAbono} dias)`,abono?`${abono} dias vendidos. Peça até 15 dias antes do fim do período aquisitivo (art. 143 §1º).`:'Sem abono.');
   r('qtd',per.length>=1&&per.length<=(col?2:3)?'ok':'err',col?'No máximo 2 períodos (as coletivas contam como um)':'No máximo 3 períodos',`${per.length} ${per.length===1?'período':'períodos'}`);
-  if(col)r('p14','ok','Período de 14 dias dispensado',`Você participa das férias coletivas (${col} dias), que já contam no seu saldo.`);else r('p14',vazio?'idle':per.some(x=>x.dias>=14)?'ok':'err','Um período com pelo menos 14 dias corridos','Art. 134 §1º');
+  if(col)r('p14','ok','Período de 14 dias dispensado',`Você participa das férias coletivas (${col} dias descontados), que já contam no seu saldo.`);else r('p14',vazio?'idle':per.some(x=>x.dias>=14)?'ok':'err','Um período com pelo menos 14 dias corridos','Art. 134 §1º');
   const curtos=per.filter(x=>x.dias<5);
   r('p5',vazio?'idle':curtos.length?'err':'ok','Nenhum período com menos de 5 dias',curtos.length?`Período ${curtos.map(x=>x.i+1).join(', ')} tem menos de 5 dias`:'Art. 134 §1º');
   const sem=per.filter(x=>!isDate(x.inicio));
@@ -307,7 +307,9 @@ const alvo=()=>S.isGestor&&S.para&&colab(S.para)?colab(S.para):meu();
 const contaDe=cid=>Object.keys(S.vinc).find(u=>S.vinc[u]===cid);
 const isPJ=c=>c?.tipo==='PJ';
 const colsDe=cid=>S.cols.filter(k=>(k.participantes||[]).includes(cid)&&isDate(k.inicio)&&+k.dias>0);
-const colDias=cid=>colsDe(cid).reduce((t,k)=>t+(+k.dias||0),0);
+const descDe=k=>k.desconto!=null&&k.desconto!==''?+k.desconto:(+k.dias||0);
+const descPessoa=(k,cid)=>Math.max(0,descDe(k)-(+(k.ajustes||{})[cid]||0));
+const colDias=cid=>colsDe(cid).reduce((t,k)=>t+descPessoa(k,cid),0);
 const ctxOf=c=>({base:isPJ(c)?30:(+c.direito||30),coletiva:colDias(c.id),direito:Math.max(0,(isPJ(c)?30:(+c.direito||30))-colDias(c.id)),limite:isPJ(c)?'':c.limite,iniConc:c.inicioConc||'',tipo:c.tipo||'CLT',hoje:today(),fer:ferM()});
 
 /* ---------- topo ---------- */
@@ -358,7 +360,7 @@ function viewColabInner(){
   const bate=[...new Set(v.periodos.filter(p=>p.fim).flatMap(p=>outros.filter(o=>o.ini<=p.fim&&o.fim>=p.inicio).map(o=>o.nome)))];
   v.regras.push({id:'equipe',st:!v.periodos.some(p=>p.fim)?'idle':bate.length?'warn':'ok',t:`Sem choque com colegas de ${funcaoDe(c)}`,d:bate.length?`Coincide com férias de ${bate.join(', ')}. Pode enviar, mas o gestor vai avaliar a cobertura.`:'Não é regra da CLT, só ajuda a evitar choques.'});
   h+=ruler(c,ativa?ativa.periodos.map(p=>({...p,fim:add(p.inicio,p.dias-1)})):v.periodos,ativa?true:v.ok)+`</div>`;
-  if(colsDe(c.id).length)h+=`<div class="note" style="margin:-4px 0 20px;background:var(--okSoft);color:var(--ink)"><b>Férias coletivas:</b> ${colsDe(c.id).map(k=>`${esc(k.nome||'Coletivas')} de ${fmt(k.inicio)} a ${fmt(add(k.inicio,k.dias-1))} (${k.dias} dias)`).join('; ')}. Esses dias já foram descontados: ${S.isGestor&&S.para&&c!==meu()?'restam':'você ainda tem'} <b>${ctxOf(c).direito} dias</b> para marcar.</div>`;
+  if(colsDe(c.id).length)h+=`<div class="note" style="margin:-4px 0 20px;background:var(--okSoft);color:var(--ink)"><b>Férias coletivas:</b> ${colsDe(c.id).map(k=>`${esc(k.nome||'Coletivas')} de ${fmt(k.inicio)} a ${fmt(add(k.inicio,k.dias-1))} (${descPessoa(k,c.id)} dias descontados${(k.ajustes||{})[c.id]?`, já abatidos ${k.ajustes[c.id]} dias que você tinha na casa`:''})`).join('; ')}. Esses dias já foram descontados: ${S.isGestor&&S.para&&c!==meu()?'restam':'você ainda tem'} <b>${ctxOf(c).direito} dias</b> para marcar.</div>`;
   if(ativa&&S.editSol!==ativa.id){
     h+=`<div class="panel"><h2>${S.isGestor&&S.para&&c!==meu()?'A solicitação de '+esc(c.nome.split(' ')[0])+' está':'Sua solicitação está'} ${statusOf(ativa)==='aprovada'?'aprovada':'aguardando aprovação'}</h2>${reqBody(ativa)}${(statusOf(ativa)==='pendente'&&S.canWrite)||S.isGestor?`<div class="row" style="justify-content:start"><button class="btn" data-editsol="${esc(ativa.id)}" style="flex:0 0 auto">Editar solicitação</button><button class="btn ghost" data-cancel="${esc(ativa.id)}" style="flex:0 0 auto">Cancelar solicitação</button></div>`:''}<p class="note" style="margin-top:14px">${S.isGestor?'Como gestor, você pode editar ou cancelar a qualquer momento; a aprovação é mantida.':statusOf(ativa)==='pendente'?'Você pode editar ou cancelar enquanto o gestor não decidir.':(false?'':'Depois de aprovada, só o gestor pode reabrir para você editar.')}</p></div>`;
   }else{
@@ -380,11 +382,71 @@ function reqBody(s){
   return `<div class="pp"><span class="tag ${st}">${st}</span> ${s.abono?`· ${s.abono} dias de abono`:''}</div><ol class="pp" style="margin:8px 0;padding-left:20px">${(s.periodos||[]).map(p=>`<li>${fmt(p.inicio)} a ${fmt(add(p.inicio,p.dias-1))} · <b>${p.dias} dias</b></li>`).join('')}</ol>${s.obs?`<div class="note">“${esc(s.obs)}”</div>`:''}${d?.motivo?`<div class="note" style="margin-top:6px"><b>Gestor:</b> ${esc(d.motivo)}</div>`:''}`;
 }
 
+/* ---------- exportar Excel (.xlsx gerado no navegador, sem bibliotecas) ---------- */
+const XL={
+  crcT:(()=>{const t=new Uint32Array(256);for(let n=0;n<256;n++){let c=n;for(let k=0;k<8;k++)c=c&1?0xEDB88320^(c>>>1):c>>>1;t[n]=c>>>0}return t})(),
+  crc(b){let c=0xFFFFFFFF;for(let i=0;i<b.length;i++)c=XL.crcT[(c^b[i])&255]^(c>>>8);return (c^0xFFFFFFFF)>>>0},
+  zip(files){const enc=new TextEncoder(),parts=[],cen=[];let off=0;
+    for(const [name,txt] of files){const nb=enc.encode(name),db=enc.encode(txt),crc=XL.crc(db);
+      const h=new DataView(new ArrayBuffer(30));h.setUint32(0,0x04034b50,true);h.setUint16(4,20,true);h.setUint16(6,0x0800,true);h.setUint32(14,crc,true);h.setUint32(18,db.length,true);h.setUint32(22,db.length,true);h.setUint16(26,nb.length,true);
+      parts.push(h.buffer,nb,db);
+      const c=new DataView(new ArrayBuffer(46));c.setUint32(0,0x02014b50,true);c.setUint16(4,20,true);c.setUint16(6,20,true);c.setUint16(8,0x0800,true);c.setUint32(16,crc,true);c.setUint32(20,db.length,true);c.setUint32(24,db.length,true);c.setUint16(28,nb.length,true);c.setUint32(42,off,true);
+      cen.push(c.buffer,nb);off+=30+nb.length+db.length}
+    const cs=cen.reduce((t,x)=>t+(x.byteLength??x.length),0);
+    const e=new DataView(new ArrayBuffer(22));e.setUint32(0,0x06054b50,true);e.setUint16(8,files.length,true);e.setUint16(10,files.length,true);e.setUint32(12,cs,true);e.setUint32(16,off,true);
+    return new Blob([...parts,...cen,e.buffer],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'})},
+  x:s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c])).replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/g,''),
+  col(i){let s='';i++;while(i){const m=(i-1)%26;s=String.fromCharCode(65+m)+s;i=(i-m-1)/26|0}return s},
+  /* cols: [{h,w,t:'s'|'d'|'n'}]; rows: arrays */
+  sheet(cols,rows){const r=[[...cols.map(c=>c.h)],...rows];
+    const body=r.map((row,ri)=>`<row r="${ri+1}">${row.map((v,ci)=>{const ref=XL.col(ci)+(ri+1);
+      if(ri===0)return `<c r="${ref}" s="1" t="inlineStr"><is><t>${XL.x(v)}</t></is></c>`;
+      const t=cols[ci].t;
+      if(v===''||v==null)return `<c r="${ref}" s="${t==='d'?3:t==='n'?4:2}"/>`;
+      if(t==='d')return `<c r="${ref}" s="3"><v>${D(v)/DAY+25569}</v></c>`;
+      if(t==='n')return `<c r="${ref}" s="4"><v>${+v}</v></c>`;
+      return `<c r="${ref}" s="2" t="inlineStr"><is><t xml:space="preserve">${XL.x(v)}</t></is></c>`}).join('')}</row>`).join('');
+    const last=XL.col(cols.length-1)+r.length;
+    return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetViews><sheetView workbookViewId="0"><pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews><cols>${cols.map((c,i)=>`<col min="${i+1}" max="${i+1}" width="${c.w}" customWidth="1"/>`).join('')}</cols><sheetData>${body}</sheetData><autoFilter ref="A1:${last}"/></worksheet>`},
+  book(sheets){const n=sheets.length,ns='http://schemas.openxmlformats.org';
+    const f=[['[Content_Types].xml',`<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="${ns}/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>${sheets.map((s,i)=>`<Override PartName="/xl/worksheets/sheet${i+1}.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>`).join('')}</Types>`],
+      ['_rels/.rels',`<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="${ns}/package/2006/relationships"><Relationship Id="rId1" Type="${ns}/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>`],
+      ['xl/workbook.xml',`<?xml version="1.0" encoding="UTF-8" standalone="yes"?><workbook xmlns="${ns}/spreadsheetml/2006/main" xmlns:r="${ns}/officeDocument/2006/relationships"><sheets>${sheets.map((s,i)=>`<sheet name="${XL.x(s.name)}" sheetId="${i+1}" r:id="rId${i+1}"/>`).join('')}</sheets><definedNames>${sheets.map((s,i)=>`<definedName name="_xlnm._FilterDatabase" localSheetId="${i}" hidden="1">'${XL.x(s.name)}'!$A$1:$${XL.col(s.cols.length-1)}$${s.rows.length+1}</definedName>`).join('')}</definedNames></workbook>`],
+      ['xl/_rels/workbook.xml.rels',`<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="${ns}/package/2006/relationships">${sheets.map((s,i)=>`<Relationship Id="rId${i+1}" Type="${ns}/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet${i+1}.xml"/>`).join('')}<Relationship Id="rId${n+1}" Type="${ns}/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>`],
+      ['xl/styles.xml',`<?xml version="1.0" encoding="UTF-8" standalone="yes"?><styleSheet xmlns="${ns}/spreadsheetml/2006/main"><numFmts count="1"><numFmt numFmtId="164" formatCode="dd/mm/yyyy"/></numFmts><fonts count="2"><font><sz val="10"/><name val="Arial"/></font><font><b/><sz val="10"/><color rgb="FFFFFFFF"/><name val="Arial"/></font></fonts><fills count="3"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill><fill><patternFill patternType="solid"><fgColor rgb="FF1F3864"/><bgColor indexed="64"/></patternFill></fill></fills><borders count="2"><border><left/><right/><top/><bottom/><diagonal/></border><border><left style="thin"><color rgb="FFBFBFBF"/></left><right style="thin"><color rgb="FFBFBFBF"/></right><top style="thin"><color rgb="FFBFBFBF"/></top><bottom style="thin"><color rgb="FFBFBFBF"/></bottom><diagonal/></border></borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="5"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/><xf numFmtId="0" fontId="1" fillId="2" borderId="1" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center" wrapText="1"/></xf><xf numFmtId="0" fontId="0" fillId="0" borderId="1" xfId="0" applyBorder="1"/><xf numFmtId="164" fontId="0" fillId="0" borderId="1" xfId="0" applyNumberFormat="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center"/></xf><xf numFmtId="0" fontId="0" fillId="0" borderId="1" xfId="0" applyBorder="1" applyAlignment="1"><alignment horizontal="center"/></xf></cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>`],
+      ...sheets.map((s,i)=>[`xl/worksheets/sheet${i+1}.xml`,XL.sheet(s.cols,s.rows)])];
+    return XL.zip(f)}
+};
+function periodosExport(c){
+  const out=[];
+  S.sols.filter(s=>s.colabId===c.id&&statusOf(s)!=='recusada').forEach(s=>{const st=statusOf(s);
+    (s.periodos||[]).filter(p=>isDate(p.inicio)&&+p.dias>0).sort((a,b)=>a.inicio.localeCompare(b.inicio)).forEach((p,i)=>{
+      const obs=[];if(st==='pendente')obs.push('Aguardando aprovação');if(i===0&&+s.abono>0)obs.push(`Abono pecuniário de ${s.abono} dias`);
+      out.push({ini:p.inicio,ret:add(p.inicio,+p.dias),dias:+p.dias,conf:st==='aprovada'?'SIM':'NÃO',obs:obs.join('; ')})})});
+  colsDe(c.id).forEach(k=>{const aj=+(k.ajustes||{})[c.id]||0;
+    out.push({ini:k.inicio,ret:add(k.inicio,+k.dias),dias:descPessoa(k,c.id),conf:'SIM',obs:`${k.nome||'Férias coletivas'}${aj?` (já tinha ${aj} dias na casa)`:''}`})});
+  return out.sort((a,b)=>a.ini.localeCompare(b.ini));
+}
+function exportarExcel(){
+  const pessoas=[...S.colabs].sort((a,b)=>a.nome.localeCompare(b.nome));
+  const clt=[],pj=[];
+  pessoas.forEach(c=>{const per=periodosExport(c);const rows=per.length?per:[{ini:'',ret:'',dias:0,conf:'',obs:'Sem férias marcadas'}];
+    if(isPJ(c)){rows.forEach(p=>pj.push(['PCO',c.nome.toUpperCase(),c.funcao||'',p.ini,p.ret,p.conf,p.dias,p.obs]));return}
+    let venc='',ini='',fim='';
+    if(isDate(c.limite)){venc=add(c.limite,90);fim=add(venc,-365);ini=add(fim,-364)}
+    else if(isDate(c.inicioConc)){fim=add(c.inicioConc,-1);ini=add(fim,-364);venc=add(fim,365)}
+    const cod=/^\d+$/.test(c.matricula||'')?+c.matricula:(c.matricula||'');
+    rows.forEach(p=>clt.push(['PCO',cod,c.nome.toUpperCase(),p.ini,p.ret,p.conf,p.dias,isDate(c.limite)?c.limite:'',ini,fim,venc,p.obs]))});
+  const blob=XL.book([
+    {name:'PCO',rows:clt,cols:[{h:'DEPARTAMENTO',w:15},{h:'CÓD',w:8,t:'n'},{h:'NOME',w:40},{h:'INICÍO DE FÉRIAS',w:14,t:'d'},{h:'RETORNO DE FÉRIAS',w:14,t:'d'},{h:'CONFIRMADA',w:13},{h:'DIAS DE FÉRIAS ',w:10,t:'n'},{h:'DATA LIMITE',w:13,t:'d'},{h:'INIC. PERIODO AQUIS.',w:14,t:'d'},{h:'FIM. PERIODO AQUIS.',w:14,t:'d'},{h:'VENCIMENTO ',w:13,t:'d'},{h:'OBSERVAÇÃO',w:42}]},
+    {name:'PJ',rows:pj,cols:[{h:'DEPARTAMENTO',w:15},{h:'NOME',w:40},{h:'FUNÇÃO',w:28},{h:'INICÍO DE FÉRIAS',w:14,t:'d'},{h:'RETORNO DE FÉRIAS',w:14,t:'d'},{h:'CONFIRMADA',w:13},{h:'DIAS DE FÉRIAS ',w:10,t:'n'},{h:'OBSERVAÇÃO',w:42}]}]);
+  const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=`Ferias-PCO-${today()}.xlsx`;document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},1000);
+}
 /* ---------- gestor ---------- */
 function viewGestor(){
   const tabs=[['visao','Visão geral'],['sol','Solicitações'],['pessoas','Pessoas'],['col','Férias coletivas'],['fer','Feriados']];
   const pend=S.sols.filter(s=>statusOf(s)==='pendente').length;
-  let h=`<div class="tabs" style="margin-bottom:20px;display:inline-flex">${tabs.map(([k,l])=>`<button data-gtab="${k}" aria-pressed="${S.gtab===k}">${l}${k==='sol'&&pend?` (${pend})`:''}</button>`).join('')}</div>`;
+  let h=`<div class="tabs" style="margin-bottom:20px;display:inline-flex">${tabs.map(([k,l])=>`<button data-gtab="${k}" aria-pressed="${S.gtab===k}">${l}${k==='sol'&&pend?` (${pend})`:''}</button>`).join('')}</div><button class="btn ghost" id="expXlsx" type="button" style="margin:0 0 20px 12px;vertical-align:top">⬇ Exportar Excel</button>`;
   h+=({visao:gVisao,sol:gSol,pessoas:gPessoas,col:gCol,fer:gFer}[S.gtab]||gVisao)();
   return h;
 }
@@ -445,15 +507,15 @@ function gPessoas(){
   <form class="panel stickyCol" id="fPessoa"><h2>${S.edit?'Editar pessoa':'Cadastrar pessoa'}</h2><div class="fieldset"><div><label for="pNome">Nome</label><input id="pNome" required maxlength="80" value="${esc(e.nome||'')}"></div><div class="row"><div><label for="pFun">Função</label><input id="pFun" list="funcoes" maxlength="60" placeholder="Ex.: Analista" value="${esc(e.funcao||'')}"><datalist id="funcoes">${[...new Set(S.colabs.map(c=>(c.funcao||'').trim()).filter(Boolean))].map(f=>`<option value="${esc(f)}">`).join('')}</datalist></div><div><label for="pTipo">Contrato</label><select id="pTipo"><option value="CLT" ${isPJ(e)?'':'selected'}>CLT</option><option value="PJ" ${isPJ(e)?'selected':''}>PJ</option></select></div></div><div class="row"><div style="flex:2 1 220px"><label for="pEmail">E-mail de login</label><input id="pEmail" type="email" maxlength="120" placeholder="nome.sobrenome@sinalmig.com.br" value="${esc(e.email||'')}"></div><div><label for="pMat">Código</label><input id="pMat" maxlength="20" placeholder="Opcional" value="${esc(e.matricula||'')}"></div></div><div class="row"><div><label for="pLim">Prazo limite (só CLT)</label><input type="date" id="pLim" value="${esc(e.limite||'')}"></div><div><label for="pDir">Dias de direito</label><input type="number" id="pDir" min="12" max="30" value="${esc(e.direito||30)}"></div></div><p class="note" style="margin:0">Prazo limite é o último dia do período concessivo: as férias precisam terminar até essa data. Dias de direito é 30, salvo faltas (art. 130). PJ tira 30 dias sem prazo limite. A pessoa entra com a conta Claude desse e-mail e cai direto na tela dela.</p><div class="row"><button class="btn red" type="submit" style="flex:0 0 auto">${S.edit?'Salvar':'Cadastrar'}</button>${S.edit?'<button class="btn ghost" type="button" id="cancelEdit" style="flex:0 0 auto">Cancelar</button>':''}</div>${S.msg?`<div class="msg ${S.msg.t}">${esc(S.msg.m)}</div>`:''}</div></form></div>`;
 }
 function gCol(){
-  if(!S.colForm)S.colForm={id:null,nome:'Férias coletivas de fim de ano',inicio:'2026-12-24',fim:'2027-01-05',sel:[]};
-  const F=S.colForm,dias=isDate(F.inicio)&&isDate(F.fim)&&F.fim>=F.inicio?diff(F.inicio,F.fim)+1:0;
-  const lista=[...S.cols].sort((a,b)=>(a.inicio||'').localeCompare(b.inicio||'')).map(k=>`<div class="req"><div><h3>${esc(k.nome||'Férias coletivas')}</h3><div class="pp">${fmt(k.inicio)} a ${fmt(add(k.inicio,k.dias-1))} · <b>${k.dias} dias</b> · ${(k.participantes||[]).length} participantes</div><small style="color:var(--muted)">${esc((k.participantes||[]).map(id=>colab(id)?.nome.split(' ')[0]).filter(Boolean).join(', '))}</small></div><div class="acts"><button class="btn ghost sm" data-coled="${esc(k.id)}">Editar</button><button class="btn ghost sm" data-coldel="${esc(k.id)}">Excluir</button></div></div>`).join('');
+  if(!S.colForm)S.colForm={id:null,nome:'Férias coletivas de fim de ano',inicio:'2026-12-24',fim:'2027-01-05',desc:12,sel:[],aj:{}};
+  const F=S.colForm,dias=isDate(F.inicio)&&isDate(F.fim)&&F.fim>=F.inicio?diff(F.inicio,F.fim)+1:0,desc=F.desc===''||F.desc==null?dias:Math.max(0,Math.min(30,parseInt(F.desc)||0));
+  const lista=[...S.cols].sort((a,b)=>(a.inicio||'').localeCompare(b.inicio||'')).map(k=>`<div class="req"><div><h3>${esc(k.nome||'Férias coletivas')}</h3><div class="pp">${fmt(k.inicio)} a ${fmt(add(k.inicio,k.dias-1))} · ${k.dias} dias corridos · <b>${descDe(k)} descontados</b> · ${(k.participantes||[]).length} participantes</div><small style="color:var(--muted)">${esc((k.participantes||[]).map(id=>colab(id)?.nome.split(' ')[0]).filter(Boolean).join(', '))}</small></div><div class="acts"><button class="btn ghost sm" data-coled="${esc(k.id)}">Editar</button><button class="btn ghost sm" data-coldel="${esc(k.id)}">Excluir</button></div></div>`).join('');
   const sel=new Set(F.sel);
-  const grp=grupos().map((g,gi)=>{const todos=g.pessoas.every(p=>sel.has(p.id));return `<div class="cgrp"><h3><span>${esc(g.funcao)}</span><button class="btn ghost sm" type="button" data-colgrp="${gi}">${todos?'Desmarcar':'Marcar'} todos</button></h3>${g.pessoas.map(p=>{const resto=Math.max(0,ctxOf(p).base-colDias(p.id)+((F.id&&S.cols.find(k=>k.id===F.id)?.participantes||[]).includes(p.id)?(+S.cols.find(k=>k.id===F.id).dias||0):0)-(sel.has(p.id)?dias:0));return `<label class="chk"><input type="checkbox" data-colp="${esc(p.id)}" ${sel.has(p.id)?'checked':''}>${esc(p.nome)}<small>${sel.has(p.id)?`restam ${resto} dias`:''}</small></label>`}).join('')}</div>`}).join('');
-  return `<div class="grid2"><div class="panel"><h2>${F.id?'Editar férias coletivas':'Novas férias coletivas'}</h2><div class="fieldset"><div><label for="cNome">Nome</label><input id="cNome" maxlength="60" value="${esc(F.nome)}"></div><div class="row"><div><label for="cIni">Início</label><input type="date" id="cIni" value="${esc(F.inicio)}"></div><div><label for="cFim">Fim (último dia)</label><input type="date" id="cFim" value="${esc(F.fim)}"></div><div><label>Dias</label><div style="font-size:22px;font-weight:800;padding-top:6px">${dias}</div></div></div>${dias&&dias<10?'<div class="msg err">Pela CLT (art. 139 §1º), cada período de coletivas precisa ter pelo menos 10 dias.</div>':''}
+  const grp=grupos().map((g,gi)=>{const todos=g.pessoas.every(p=>sel.has(p.id));return `<div class="cgrp"><h3><span>${esc(g.funcao)}</span><button class="btn ghost sm" type="button" data-colgrp="${gi}">${todos?'Desmarcar':'Marcar'} todos</button></h3>${g.pessoas.map(p=>{const resto=Math.max(0,ctxOf(p).base-colDias(p.id)+((F.id&&S.cols.find(k=>k.id===F.id)?.participantes||[]).includes(p.id)?descPessoa(S.cols.find(k=>k.id===F.id),p.id):0)-(sel.has(p.id)?Math.max(0,desc-(+F.aj[p.id]||0)):0));return `<div class="chk"><label style="display:flex;gap:10px;align-items:center;flex:1 1 auto;cursor:pointer"><input type="checkbox" data-colp="${esc(p.id)}" ${sel.has(p.id)?'checked':''}>${esc(p.nome)}</label>${sel.has(p.id)?`<span style="display:flex;align-items:center;gap:6px;font-size:13px;color:var(--muted);white-space:nowrap">já tem <input type="number" min="0" max="30" data-colaj="${esc(p.id)}" value="${esc(F.aj[p.id]||0)}" style="width:64px;min-height:36px;padding:4px 8px" aria-label="Dias que ${esc(p.nome)} já tem na casa"> na casa</span><small style="margin-left:8px">desconta ${Math.max(0,desc-(+F.aj[p.id]||0))} · restam ${resto}</small>`:''}</div>`}).join('')}</div>`}).join('');
+  return `<div class="grid2"><div class="panel"><h2>${F.id?'Editar férias coletivas':'Novas férias coletivas'}</h2><div class="fieldset"><div><label for="cNome">Nome</label><input id="cNome" maxlength="60" value="${esc(F.nome)}"></div><div class="row"><div><label for="cIni">Início</label><input type="date" id="cIni" value="${esc(F.inicio)}"></div><div><label for="cFim">Fim (último dia)</label><input type="date" id="cFim" value="${esc(F.fim)}"></div><div><label>Dias corridos</label><div style="font-size:22px;font-weight:800;padding-top:6px">${dias}</div></div><div><label for="cDesc">Descontar do saldo</label><input type="number" id="cDesc" min="0" max="30" value="${esc(F.desc??dias)}"></div></div><p class="note" style="margin:0">Use "Descontar do saldo" quando o acordo com o sindicato definir um desconto diferente dos dias corridos. Se alguém já tem dias na casa (folgas ou banco de horas), informe ao lado do nome: esses dias saem do desconto dessa pessoa.</p>${dias&&dias<10?'<div class="msg" style="color:var(--warn)">Atenção: pela CLT (art. 139 §1º), cada período de coletivas tem pelo menos 10 dias.</div>':''}${isDate(F.inicio)&&inicioVedado(F.inicio,ferM())?`<div class="msg" style="color:var(--warn)">Atenção: início ${esc(inicioVedado(F.inicio,ferM()))}. Pela regra geral da CLT (art. 134 §3º) isso não é permitido; se foi acordado com o sindicato, pode salvar.</div>`:''}
   <div class="row" style="justify-content:space-between;align-items:center"><b style="flex:0 0 auto">${sel.size} de ${S.colabs.length} participam</b><div class="row" style="flex:0 0 auto"><button class="btn ghost sm" type="button" id="colAll">Marcar todos</button><button class="btn ghost sm" type="button" id="colNone">Limpar</button></div></div>
   <div>${grp}</div>
-  <div class="row"><button class="btn red" id="colSave" style="flex:0 0 auto" ${dias>=10&&sel.size?'':'disabled'}>${F.id?'Salvar alterações':'Salvar coletivas'}</button>${F.id?'<button class="btn ghost" id="colNew" style="flex:0 0 auto">Cancelar edição</button>':''}</div>${S.msg?`<div class="msg ${S.msg.t}">${esc(S.msg.m)}</div>`:''}
+  <div class="row"><button class="btn red" id="colSave" style="flex:0 0 auto" ${dias>0&&sel.size?'':'disabled'}>${F.id?'Salvar alterações':'Salvar coletivas'}</button>${F.id?'<button class="btn ghost" id="colNew" style="flex:0 0 auto">Cancelar edição</button>':''}</div>${S.msg?`<div class="msg ${S.msg.t}">${esc(S.msg.m)}</div>`:''}
   <p class="note" style="margin:0">Os dias das coletivas são descontados do saldo de cada participante. Quem participa pode dividir o restante em até 2 períodos, sem a exigência de um período de 14 dias. Quem não participa segue as regras normais.</p></div></div>
   <div class="panel stickyCol"><h2>Coletivas cadastradas</h2>${lista||'<p class="empty"><b>Nenhuma ainda</b>Preencha ao lado e marque quem participa.</p>'}</div></div>`;
 }
@@ -483,6 +545,7 @@ document.addEventListener('click',async e=>{
   if(e.target.id==='sair'){e.preventDefault();window.__msSair?.();return}
   const t=e.target.closest('button');if(!t)return;
   if(t.dataset.view){S.view=t.dataset.view;store.set('fpco.view',S.view);return render()}
+  if(t.id==='expXlsx'){try{exportarExcel()}catch(err){flash('Não foi possível exportar: '+err.message,'err')}return}
   if(t.dataset.gtab){S.gtab=t.dataset.gtab;S.edit=null;store.set('fpco.gtab',S.gtab);return render()}
   if(t.id==='split'){const p=S.draft.periodos;if(p.length<3){const last=p[p.length-1];const tira=Math.min(Math.max((+last.dias||0)-14,0),10);if(tira>=5){last.dias=+last.dias-tira;p.push({inicio:'',dias:tira})}else p.push({inicio:'',dias:5});saveDraft();render()}return}
   if(t.dataset.rm){S.draft.periodos.splice(+t.dataset.rm,1);saveDraft();return render()}
@@ -493,10 +556,10 @@ document.addEventListener('click',async e=>{
   if(t.id==='colNone'){S.colForm.sel=[];return render()}
   if(t.dataset.colgrp!=null){const g=grupos()[+t.dataset.colgrp];const sel=new Set(S.colForm.sel);const todos=g.pessoas.every(p=>sel.has(p.id));g.pessoas.forEach(p=>todos?sel.delete(p.id):sel.add(p.id));S.colForm.sel=[...sel];return render()}
   if(t.id==='colNew'){S.colForm=null;return render()}
-  if(t.dataset.coled){const k=S.cols.find(x=>x.id===t.dataset.coled);if(k)S.colForm={id:k.id,nome:k.nome||'',inicio:k.inicio,fim:add(k.inicio,k.dias-1),sel:[...(k.participantes||[])]};return render()}
+  if(t.dataset.coled){const k=S.cols.find(x=>x.id===t.dataset.coled);if(k)S.colForm={id:k.id,nome:k.nome||'',inicio:k.inicio,fim:add(k.inicio,k.dias-1),desc:descDe(k),aj:{...(k.ajustes||{})},sel:[...(k.participantes||[])]};return render()}
   if(t.dataset.coldel){if(t.dataset.sure!=='1'){t.dataset.sure='1';t.textContent='Confirmar exclusão';t.classList.add('red');return}try{await S.db.doc('coletivas/'+t.dataset.coldel).delete();if(S.colForm?.id===t.dataset.coldel)S.colForm=null;flash('Coletivas excluídas.')}catch(err){flash('Não foi possível excluir.','err')}return}
-  if(t.id==='colSave'){const F=S.colForm;const dias=diff(F.inicio,F.fim)+1;if(!(dias>=10)||!F.sel.length)return;t.disabled=true;const id=F.id||('col'+Date.now().toString(36));
-    try{await S.db.doc('coletivas/'+id).set({nome:(F.nome||'Férias coletivas').slice(0,60),inicio:F.inicio,dias,participantes:F.sel,atualizadoEm:new Date().toISOString(),por:S.uid||''});S.colForm=null;flash('Férias coletivas salvas.')}catch(err){t.disabled=false;flash('Não foi possível salvar: '+(err.code||err.message),'err')}return}
+  if(t.id==='colSave'){const F=S.colForm;const dias=diff(F.inicio,F.fim)+1;if(!(dias>0)||!F.sel.length)return;const desconto=F.desc===''||F.desc==null?dias:Math.max(0,Math.min(30,parseInt(F.desc)||0));t.disabled=true;const id=F.id||('col'+Date.now().toString(36));
+    try{await S.db.doc('coletivas/'+id).set({nome:(F.nome||'Férias coletivas').slice(0,60),inicio:F.inicio,dias,desconto,participantes:F.sel,ajustes:Object.fromEntries(F.sel.filter(id=>+F.aj[id]>0).map(id=>[id,Math.min(30,+F.aj[id])])),atualizadoEm:new Date().toISOString(),por:S.uid||''});S.colForm=null;flash('Férias coletivas salvas.')}catch(err){t.disabled=false;flash('Não foi possível salvar: '+(err.code||err.message),'err')}return}
   if(t.dataset.gedit){const s=S.sols.find(x=>x.id===t.dataset.gedit);if(!s)return;S.view='colab';S.para=s.colabId;S.editSol=s.id;S.draft={abono:+s.abono||0,obs:s.obs||'',periodos:(s.periodos||[]).map(p=>({inicio:p.inicio,dias:p.dias}))};window.scrollTo(0,0);return render()}
   if(t.id==='cancelEditSol'){S.editSol=null;S.draft={abono:0,periodos:[{inicio:'',dias:30}]};saveDraft();return render()}
   if(t.id==='enviar'){const c=alvo();if(!c)return;const v=validar(S.draft,ctxOf(c));if(!v.ok)return;t.disabled=true;
@@ -518,6 +581,8 @@ document.addEventListener('input',e=>{
   else if(t.dataset.pd!=null){S.draft.periodos[+t.dataset.pd].dias=t.value===''?'':Math.max(0,Math.min(30,parseInt(t.value)||0));saveDraft();render()}
   else if(t.id==='obs'){S.draft.obs=t.value;saveDraft()}
   else if(t.id==='cNome'){S.colForm.nome=t.value}
+  else if(t.dataset.colaj){S.colForm.aj[t.dataset.colaj]=Math.max(0,Math.min(30,parseInt(t.value)||0));render()}
+  else if(t.id==='cDesc'){S.colForm.desc=t.value;render()}
   else if(t.id==='cIni'||t.id==='cFim'){S.colForm[t.id==='cIni'?'inicio':'fim']=t.value;render()}
 });
 document.addEventListener('change',async e=>{
